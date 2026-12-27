@@ -1,41 +1,65 @@
-# SHUBH — Android App Lock (v2.0.0)
+name: Build Signed SHUBH Release APK
 
-**Control Your Time, Control Your Life.**
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
-Native Android application built with **Kotlin**, **Jetpack Compose**, **DataStore**, **UsageStatsManager**, and **Foreground Services**.
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-## Supported Lock Durations
-- 12 Hours Lock (`43,200,000 ms`)
-- 24 Hours Lock (`86,400,000 ms`)
-- 48 Hours Lock (`172,800,000 ms`)
-- 72 Hours Lock (`259,200,000 ms`)
-- 7 Days Lock (`604,800,000 ms`)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
 
-## Required Android Permissions
-1. `PACKAGE_USAGE_STATS` — Detects when a locked application opens in the foreground.
-2. `SYSTEM_ALERT_WINDOW` — Displays the SHUBH full-screen lock screen over blocked apps.
-3. `RECEIVE_BOOT_COMPLETED` — Restores active lock countdowns automatically after device restart.
-4. `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` — Keeps the lock monitor alive reliably.
-5. `POST_NOTIFICATIONS` — Displays live countdown & auto-unlock notifications on Android 13+.
-6. `SCHEDULE_EXACT_ALARM` — Guarantees automatic unlocking at the exact expiry millisecond.
-7. Optional Device Admin (`BIND_DEVICE_ADMIN`) — Prevents accidental uninstallation during strict sessions.
+      - name: Ensure Android SDK 35 is installed
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
-## Building the Installable Release APK
-This project includes a complete Gradle release build configuration with R8 minification, resource shrinking, and optional release keystore signing via environment variables (`SHUBH_KEYSTORE_PATH`, `SHUBH_KEYSTORE_PASSWORD`, `SHUBH_KEY_ALIAS`, `SHUBH_KEY_PASSWORD`).
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-### Option 1: Android Studio (Recommended)
-1. Open the `android-app` folder in Android Studio Ladybug or newer.
-2. Let Gradle sync using JDK 17 and Android SDK 35.
-3. Run **Build → Generate Signed Bundle / APK → APK → release**.
+      - name: Locate Android project directory
+        id: find_project
+        run: |
+          SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts not found in repository."
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Found Android project at: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-### Option 2: Command Line
-```bash
-cd android-app
-gradle testDebugUnitTest
-gradle assembleRelease
-```
-The compiled APK will be generated at:
-`android-app/app/build/outputs/apk/release/app-release.apk`
+      - name: Run Unit Tests (12h, 24h, 48h, 72h, 7d)
+        working-directory: ${{ steps.find_project.outputs.dir }}
+        run: gradle testDebugUnitTest --stacktrace
 
-### Option 3: GitHub Actions CI
-Push this repository to GitHub and trigger **Actions → Build Signed SHUBH Release APK**. Download the compiled release APK artifact from the workflow run.
+      - name: Build Release APK
+        working-directory: ${{ steps.find_project.outputs.dir }}
+        run: gradle assembleRelease --stacktrace
+        env:
+          SHUBH_KEYSTORE_PATH: ${{ secrets.SHUBH_KEYSTORE_PATH }}
+          SHUBH_KEYSTORE_PASSWORD: ${{ secrets.SHUBH_KEYSTORE_PASSWORD }}
+          SHUBH_KEY_ALIAS: ${{ secrets.SHUBH_KEY_ALIAS }}
+          SHUBH_KEY_PASSWORD: ${{ secrets.SHUBH_KEY_PASSWORD }}
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHUBH-v2.0.0-release-apk
+          path: |
+            ${{ steps.find_project.outputs.dir }}/app/build/outputs/apk/release/*.apk
