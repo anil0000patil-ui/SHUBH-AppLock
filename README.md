@@ -31,12 +31,20 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Locate Android project directory
+      - name: Locate or unzip Android project
         id: find_project
         run: |
           SETTINGS_FILE=$(find . -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle.kts not found in repository."
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Unzipping $ZIP_FILE..."
+              unzip -o -q "$ZIP_FILE" -d extracted_shubh
+              SETTINGS_FILE=$(find extracted_shubh -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
+            fi
+          fi
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle.kts not found. Please upload SHUBH-v2.0.0-android-source.zip or its extracted files."
             ls -la
             exit 1
           fi
