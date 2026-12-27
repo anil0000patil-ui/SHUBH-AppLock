@@ -1,0 +1,50 @@
+name: Build Signed SHUBH Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Unit Tests (12h, 24h, 48h, 72h, 7d)
+        run: |
+          if [ -d "android-app" ]; then cd android-app; fi
+          gradle testDebugUnitTest
+
+      - name: Build Release APK
+        run: |
+          if [ -d "android-app" ]; then cd android-app; fi
+          gradle assembleRelease
+        env:
+          SHUBH_KEYSTORE_PATH: ${{ secrets.SHUBH_KEYSTORE_PATH }}
+          SHUBH_KEYSTORE_PASSWORD: ${{ secrets.SHUBH_KEYSTORE_PASSWORD }}
+          SHUBH_KEY_ALIAS: ${{ secrets.SHUBH_KEY_ALIAS }}
+          SHUBH_KEY_PASSWORD: ${{ secrets.SHUBH_KEY_PASSWORD }}
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHUBH-v2.0.0-release-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            android-app/app/build/outputs/apk/release/*.apk
